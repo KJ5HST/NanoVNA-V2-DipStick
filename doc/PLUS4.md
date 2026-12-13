@@ -1,14 +1,14 @@
 # DipStick on the NanoVNA V2 Plus4: test build
 
-> **This has never run on a real Plus4.** It has only run in an emulator, with
-> a stand-in for NanoRFE's measurement code. It is for people who want to help
-> test, have a genuine NanoRFE V2 Plus4, and are happy to flash the factory
+> **This has run on one real Plus4 so far** ([bumbblebee's report](https://github.com/ukbodypilot/NanoVNA-V2-DipStick/issues/4)):
+> flashing, calibration, an antenna and a cable all worked. That is still only
+> one unit, so it stays a test build. It is for people who want to help test, have a genuine NanoRFE V2 Plus4, and are happy to flash the factory
 > firmware back afterwards. It is not for the SAA-2N or other V2 boards: use
 > the [normal release](https://github.com/ukbodypilot/NanoVNA-V2-DipStick/releases/latest).
 
-**The small print:** we don't have the hardware, so we can't rule anything out. Flashing this could cause the device to detonate, melt your face off and destroy everything within 100 m. In extreme cases it might open a wormhole in space, through which an invading alien armada could materialize and end our civilization with a single blast ray shot. If that happens, please include the firmware version and a photo in your report. 👽
+**The small print:** we still don't have the hardware ourselves, so we can't rule anything out. Earlier versions of this notice warned that flashing could make the device detonate, melt your face off, or open a wormhole for an invading alien armada. After one test report with no detonations, all faces intact and no aliens, we have downgraded the wormhole from "possible" to "unlikely". If you do see one, please include the firmware version and a photo in your report. 👽
 
-*(The small print is a joke. The part about it never having run on a real unit is not.)*
+*(The small print is a joke. The part about it being tested on only one unit is not.)*
 
 ## Before you flash
 
@@ -38,11 +38,11 @@ NanoRFE's bootloader or measurement code (the first 32 KB of flash).
 
 ## What to look at
 
-1. Does it start, and is the picture the right way up? (Settings > Screen turns it.)
+1. Does it start, and is the picture the right way up? It was on the first unit. (Settings > Screen turns it.)
 2. Does the jog move the selection the right way? (Settings > Jog direction.)
 3. Settings > Touch calibration, then does touch land where you tap?
-4. Where are the ports, with the screen upright? The calibration wizard has no
-   picture of them yet.
+4. With the screen upright, PORT 1 is at the lower right and PORT 2 above it.
+   The calibration wizard has no picture of them yet. Is yours the same?
 5. Calibrate > HF all bands. Then Antenna Check with the LOAD on PORT 1 should
    read SWR 1.0.
 6. An antenna you know: does it agree with the factory firmware?

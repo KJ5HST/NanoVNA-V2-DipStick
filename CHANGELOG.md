@@ -6,7 +6,7 @@ own changes are in
 
 ## Unreleased
 
-- A test build for the NanoVNA V2 Plus4, not yet run on a real unit: see
+- A test build for the NanoVNA V2 Plus4, run on one real unit so far: see
   [doc/PLUS4.md](doc/PLUS4.md). The SAA-2N firmware is unchanged by it.
 - `build-saa2n.sh` works from a fresh clone. It failed before on a missing
   generated header (`libopencm3/stm32/f1/nvic.h`). The firmware is unchanged:
