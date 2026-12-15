@@ -36,12 +36,11 @@ OBJS += $(BOARDNAME)/board.o \
 ifeq ($(DT),1)
 DT_OBJS := dt/dt_gfx.o dt/dt_fonts.o dt/dt_screens.o dt/dt_core.o dt/dt_host.o dt/dt_v2stubs.o
 OBJS += $(DT_OBJS)
-# The screens are compiled for size; the measurement code keeps -O2 (OPT_DT= to turn this off)
+# All of DipStick (menus, analyzer, screens, drawing, host layer) is built for size; the V2's
+# measurement and sweep code keeps -O2 (OPT_DT= turns this off)
 OPT_DT ?= -Os
 $(DT_OBJS): CPPFLAGS += $(OPT_DT)
 CPPFLAGS += -DDT_V2 -DDT_HOST_PORT_ARROW -Idt
-# The menus and analyzer are built for size, which frees almost 9 KB. Sweeping and drawing stay at -O2.
-dt/dt_core.o: CPPFLAGS += -Os
 # DipStick replaces the stock UI and graph: leave them out (dt_v2stubs.cpp)
 OBJS := $(filter-out ui.o plot.o,$(OBJS))
 endif
