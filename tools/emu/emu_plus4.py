@@ -17,7 +17,8 @@ Usage: emu_plus4.py binary.bin binary.elf outdir [script]
 script: comma list of R L C LONG (jog), WAIT:ms, SHOT:name, DUT:ant|open,
         REBOOT (power off and on)
 """
-import cmath, os, struct, subprocess, sys
+import cmath, os, struct, sys
+import elfinfo
 from unicorn import *
 from unicorn.arm_const import *
 from PIL import Image
@@ -25,11 +26,7 @@ from PIL import Image
 img, elf, outdir = sys.argv[1:4]
 script = sys.argv[4] if len(sys.argv) > 4 else 'WAIT:300,SHOT:menu'
 os.makedirs(outdir, exist_ok=True)
-syms = {}
-for line in subprocess.run(['arm-none-eabi-nm', '-C', elf], capture_output=True, text=True).stdout.splitlines():
-    p = line.split(' ', 2)
-    if len(p) == 3:
-        syms.setdefault(p[2].split('(')[0], int(p[0], 16)); syms.setdefault(p[2], int(p[0], 16))
+syms = elfinfo.symbols(elf)
 FLASH, APP, RAM, SYSCALL, RET = 0x08000000, 0x08008000, 0x20000000, 0x08000150, 0x08000100
 assert syms['vector_table'] == APP, 'not a Plus4 image'
 SLICE, SLICE_US = 12000, 500              # instructions per slice of simulated time: a slow CPU (24 MIPS)
