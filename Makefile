@@ -34,7 +34,11 @@ OBJS += $(BOARDNAME)/board.o \
 
 # DipStick UI (SAA-2N build, see build-saa2n.sh): DT=1
 ifeq ($(DT),1)
-OBJS += dt/dt_gfx.o dt/dt_fonts.o dt/dt_screens.o dt/dt_core.o dt/dt_host.o dt/dt_v2stubs.o
+DT_OBJS := dt/dt_gfx.o dt/dt_fonts.o dt/dt_screens.o dt/dt_core.o dt/dt_host.o dt/dt_v2stubs.o
+OBJS += $(DT_OBJS)
+# The screens are compiled for size; the measurement code keeps -O2 (OPT_DT= to turn this off)
+OPT_DT ?= -Os
+$(DT_OBJS): CPPFLAGS += $(OPT_DT)
 CPPFLAGS += -DDT_V2 -DDT_HOST_PORT_ARROW -Idt
 # DipStick replaces the stock UI and graph: leave them out (dt_v2stubs.cpp)
 OBJS := $(filter-out ui.o plot.o,$(OBJS))
