@@ -46,6 +46,14 @@ const dt_band_t dt_bands[DT_BAND_COUNT] = {
   {156000000, 162025000, "Marine"},
   {462550000, 467725000, "GMRS/FRS"},
   { 26965000,  27405000, "CB"},
+#if DT_BAND_COUNT > 24
+  // ADS-B aircraft receivers (from chevybowtie's pull request #104): the V2 family and DipStick Lite.
+  // Edges are wider than the signal, so the sweep shows an antenna's dip. 978 sits in the LoRa / 33cm
+  // calibration range; 1090 in the 1 to 3 GHz one (V2 family) or the ADS-B one (Lite). New bands go at the end: saved results and the
+  // power-on band are stored by index.
+  { 968000000,  988000000, "ADS-B 978"},
+  {1080000000, 1100000000, "ADS-B 1090"},
+#endif
 };
 
 // Sparse ITU edge overrides (flash). Bands not listed keep dt_bands[] edges.
@@ -100,6 +108,10 @@ static const freq_t dt_mode_hz[3][DT_BAND_COUNT][DT_MODE_COUNT - 1] = {
     /* Marine*/ {        0,         0,         0,         0, 159012500UL },
     /* GMRS  */ {        0,         0,         0,         0, 465137500UL },
     /* CB    */ {        0,         0,  27385000UL,  27185000UL,         0 },
+#if DT_BAND_COUNT > 24
+    /* ADS978*/ {        0, 978000000UL,         0,         0,         0 },
+    /* ADS1090*/{        0,1090000000UL,         0,         0,         0 },
+#endif
   },
   { /* Region 2 (Americas) — ARRL / FCC Extra */
     /* 160m  */ { 1821500UL,  1805000UL,  1921500UL,  1885000UL,         0 },
@@ -126,6 +138,10 @@ static const freq_t dt_mode_hz[3][DT_BAND_COUNT][DT_MODE_COUNT - 1] = {
     /* Marine*/ {        0,         0,         0,         0, 159012500UL },
     /* GMRS  */ {        0,         0,         0,         0, 465137500UL },
     /* CB    */ {        0,         0,  27385000UL,  27185000UL,         0 },
+#if DT_BAND_COUNT > 24
+    /* ADS978*/ {        0, 978000000UL,         0,         0,         0 },
+    /* ADS1090*/{        0,1090000000UL,         0,         0,         0 },
+#endif
   },
   { /* Region 3 (Asia-Pacific) — IARU R3 2024 */
     /* 160m  */ { 1815000UL,  1835000UL,  1920000UL,  1855000UL,         0 },
@@ -152,6 +168,10 @@ static const freq_t dt_mode_hz[3][DT_BAND_COUNT][DT_MODE_COUNT - 1] = {
     /* Marine*/ {        0,         0,         0,         0, 159012500UL },
     /* GMRS  */ {        0,         0,         0,         0, 465137500UL },
     /* CB    */ {        0,         0,  27385000UL,  27185000UL,         0 },
+#if DT_BAND_COUNT > 24
+    /* ADS978*/ {        0, 978000000UL,         0,         0,         0 },
+    /* ADS1090*/{        0,1090000000UL,         0,         0,         0 },
+#endif
   },
 };
 
@@ -387,15 +407,26 @@ void dt_enter(void) {
 }
 
 // Saved slot whose calibration covers [lo, hi] with the smallest span
+// Where a calibration came from, best first: made on this unit, restored from the card at the
+// first start, imported from the stock firmware's slots, built-in starter.
+static int dt_cal_rank(const properties_t *p) {
+  return p->_reserved == DT_CAL_STARTER ? 3 : p->_reserved == DT_CAL_IMPORTED ? 2 : p->_reserved == DT_CAL_FROM_SD ? 1 : 0;
+}
+
+// The calibration to use for lo..hi. One made on this unit always wins over one that was only
+// brought in: a narrower imported calibration used to beat a fresh HF ALL, and its readings then
+// could not be fixed by calibrating again (issue #95). Within the same origin the narrowest
+// range wins, so "This band only" still beats a whole-range calibration.
 static int dt_find_cal_slot(freq_t lo, freq_t hi) {
-  int best = -1;
+  int best = -1, best_rank = 0;
   freq_t best_span = 0;
   for (int id = 0; id < SAVEAREA_MAX; id++) {
     const properties_t *p = get_properties(id);
     if (p == NULL || !(p->_cal_status & CALSTAT_APPLY)) continue;
     if (p->_cal_frequency0 > lo || p->_cal_frequency1 < hi) continue;
     freq_t span = p->_cal_frequency1 - p->_cal_frequency0;
-    if (best < 0 || span < best_span) { best = id; best_span = span; }
+    int rank = dt_cal_rank(p);
+    if (best < 0 || rank < best_rank || (rank == best_rank && span < best_span)) { best = id; best_rank = rank; best_span = span; }
   }
   return best;
 }
@@ -482,6 +513,7 @@ static void dt_coax_sweep(int slot) {
   dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX);
 }
 
+#define DT_COAX_VHF_MAX_M (SWEEP_POINTS_MAX >= 201 ? 10.0f : 5.0f)
 int dt_coaxtest_open(dt_cable_t *c) {
   int sa = dt_cal_slot_for(3000000, 28000000), sb = dt_cal_slot_for(50000000, 200000000);
   c->flags = 0;
@@ -490,12 +522,17 @@ int dt_coaxtest_open(dt_cable_t *c) {
   int s = sa >= 0 ? sa : sb;
   dt_coax_sweep(s);
   dt_cable_analyze(c, s == sa ? 3600000 : 50000000, s == sa ? 28000000 : 146000000);
-  // Short cables: the VHF/UHF sweep turns the phase further, so it reads finer
+  // Short cables: the VHF/UHF sweep turns the phase further, so it reads finer. Its
+  // points are far apart, though: past about 17 m (201 points) or 8.6 m (101) the phase
+  // turns too far between two of them to follow, and just short of that a cable read as
+  // shorted. So only cables well inside that go to it, and HF is kept if it is not clean.
   if (s == sa && sb >= 0 && (c->flags & DT_CABLE_VALID) && !(c->flags & DT_CABLE_ALIAS) &&
-      299792458.0f * 0.66f * c->delay / 2 < 15.0f) {
-    s = sb;
-    dt_coax_sweep(s);
+      299792458.0f * 0.66f * c->delay / 2 < DT_COAX_VHF_MAX_M) {
+    uint8_t hf_end = c->flags & DT_CABLE_SHORT;
+    dt_coax_sweep(sb);
     dt_cable_analyze(c, 50000000, 146000000);
+    if ((c->flags & (DT_CABLE_VALID | DT_CABLE_ALIAS)) == DT_CABLE_VALID && (c->flags & DT_CABLE_SHORT) == hf_end) s = sb;
+    else { dt_coax_sweep(sa); dt_cable_analyze(c, 3600000, 28000000); }
   }
   dt_coax_stride = (uint8_t)((sweep_points + DT_COAX_KEEP - 1) / DT_COAX_KEEP);
   dt_coax_n = (sweep_points + dt_coax_stride - 1) / dt_coax_stride;
@@ -604,7 +641,11 @@ int dt_import_old_cal(void) {
   const uint32_t hdr = offsetof(properties_t, _cal_data);
   const uint32_t len = hdr + CAL_TYPE_COUNT * DT_OLD_POINTS * 2 * sizeof(float);
   int done = 0;
-  for (int j = 0; j < DT_OLD_SLOTS; j++) {
+  // Top slot first. DipStick's slots (10 KB) lie over the stock ones (16 KB), and each one
+  // overlaps only stock slots with the same or a higher number. Saving to the highest free
+  // slot while reading downwards therefore only ever erases stock slots already read; reading
+  // upwards erased stock slots 4 to 6 before they were read.
+  for (int j = DT_OLD_SLOTS - 1; j >= 0; j--) {
     const uint8_t *src = (const uint8_t *)(DT_OLD_BASE + j * DT_OLD_SIZE);
     const properties_t *h = (const properties_t *)src;        // header fields only
     if (h->magic != PROPERTIES_MAGIC || !(h->_cal_status & CALSTAT_APPLY)) { DT_LOG("import %d: none", j); continue; }
@@ -622,6 +663,14 @@ int dt_import_old_cal(void) {
     for (int id = SAVEAREA_MAX - 1; id >= 0 && dst < 0; id--) if (!get_properties(id)) dst = id;
     if (dst < 0) break;
     memcpy(&current_props, src, hdr);
+    // Not the stock firmware's settings that came with it: DipStick has no way to show or
+    // clear them, and they would apply to every sweep with this calibration (and to the
+    // starters saved after it). Back to what load_default_properties() sets.
+    current_props._electrical_delay[0] = current_props._electrical_delay[1] = 0.0f;
+    current_props._var_delay = 0.0f;
+    current_props._s21_offset = 0.0f;
+    current_props._portz = 50.0f;
+    current_props._mode &= ~DOMAIN_MODE;                       // frequency domain, not TDR
     int n_new = n_old <= SWEEP_POINTS_MAX ? n_old : SWEEP_POINTS_MAX;
     const float *oc = (const float *)(src + hdr);              // [CAL_TYPE_COUNT][DT_OLD_POINTS][2]
     for (int k = 0; k < CAL_TYPE_COUNT; k++)
@@ -669,7 +718,10 @@ static float dt_med7(float *v, int n) {
 int dt_cal_repair(void) { return 0; }
 #else
 int dt_cal_repair(void) {
-  static uint8_t bad[SWEEP_POINTS_MAX];
+  // One bit per point (from Specter242's pull request #37): 176 bytes of RAM back on the H4
+  static uint8_t bad[(SWEEP_POINTS_MAX + 7) / 8];
+  #define DT_BAD_GET(idx)    ((bad[(idx) >> 3] >> ((idx) & 7)) & 1)
+  #define DT_BAD_SET(idx, v) do { if (v) bad[(idx) >> 3] |= (uint8_t)(1u << ((idx) & 7)); else bad[(idx) >> 3] &= (uint8_t)~(1u << ((idx) & 7)); } while (0)
   int n = cal_sweep_points, fixed = 0;
   if (n > SWEEP_POINTS_MAX) n = SWEEP_POINTS_MAX;
   for (int k = 0; k < 3; k++) {                      // directivity, source match, tracking
@@ -679,13 +731,13 @@ int dt_cal_repair(void) {
       int lo = i - 3 < 0 ? 0 : i - 3, hi = i + 4 > n ? n : i + 4, m = 0;
       for (int j = lo; j < hi; j++, m++) { re[m] = x[j][0]; im[m] = x[j][1]; }
       float dr = x[i][0] - dt_med7(re, m), di = x[i][1] - dt_med7(im, m);
-      bad[i] = dr * dr + di * di > 0.01f;
+      DT_BAD_SET(i, dr * dr + di * di > 0.01f);
     }
     for (int i = 0; i < n; i++) {
-      if (!bad[i]) continue;
+      if (!DT_BAD_GET(i)) continue;
       int a = i - 1, b = i + 1;
-      while (a >= 0 && bad[a]) a--;
-      while (b < n && bad[b]) b++;
+      while (a >= 0 && DT_BAD_GET(a)) a--;
+      while (b < n && DT_BAD_GET(b)) b++;
       for (int c = 0; c < 2; c++) {
         float v;
         if (a < 0 && b >= n) v = x[i][c];
@@ -697,6 +749,8 @@ int dt_cal_repair(void) {
       fixed++;
     }
   }
+  #undef DT_BAD_GET
+  #undef DT_BAD_SET
   if (fixed) DT_LOG("cal repair: %d points", fixed);
   return fixed;
 }

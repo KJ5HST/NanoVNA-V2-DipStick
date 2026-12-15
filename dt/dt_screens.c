@@ -53,6 +53,9 @@ char *dt_fmt_uint(char *p, uint32_t v) {
 
 char *dt_fmt_fixed(char *p, float v, int decimals) {
   if (v < 0) { *p++ = '-'; v = -v; }
+  // Cap the size: an infinite or huge value (R and X near an open) would make the cast below
+  // undefined and the text longer than the buffers it goes into. Nothing shown needs more.
+  if (!(v < 99999.0f)) v = 99999.0f;               // (99999.99 would round up to 100000 in float)
   uint32_t scale = 1;
   for (int i = 0; i < decimals; i++) scale *= 10;
   uint32_t n = (uint32_t)(v * scale + 0.5f);
@@ -137,20 +140,27 @@ static int key_count(const dt_model_t *m) {
   return n;
 }
 
-static void key_geometry(const dt_model_t *m, int k, int *x, int *w) {
+// Where the keys sit. keys[] lists the way out first (MENU, BACK or CANCEL) and
+// the main action last. On screen the way out is always the far right key and
+// the main action is the one just left of it; the rest keep their order.
+static int key_index(int n, int pos) { return n > 1 ? (pos + 1) % n : pos; }   // screen position -> index in keys[]
+
+static void key_geometry(const dt_model_t *m, int pos, int *x, int *w) {
   int n = key_count(m);
-  int units = n + (m->key_wide_last ? 1 : 0);
+  int wide = (m->key_wide_last && n > 1) ? n - 2 : -1;   // the main action takes double width
+  int units = n + (wide >= 0 ? 1 : 0);
   int u = DT_W / (units ? units : 1);
-  *x = k * u;
-  *w = (k == n - 1) ? DT_W - k * u : u;
+  *x = (pos + (wide >= 0 && pos > wide ? 1 : 0)) * u;
+  *w = (pos == n - 1) ? DT_W - *x : (pos == wide ? 2 * u : u);
 }
 
+// Which key (index in keys[]) is drawn at this x
 int dt_key_at(const dt_model_t *m, int x) {
   int n = key_count(m);
-  for (int k = 0; k < n; k++) {
+  for (int pos = 0; pos < n; pos++) {
     int kx, kw;
-    key_geometry(m, k, &kx, &kw);
-    if (x >= kx && x < kx + kw) return k;
+    key_geometry(m, pos, &kx, &kw);
+    if (x >= kx && x < kx + kw) return key_index(n, pos);
   }
   return -1;
 }
@@ -159,9 +169,9 @@ static void soft_keys(const dt_model_t *m) {
   int n = key_count(m);
   if (!n) return;
   dt_hline(0, DT_KEYS_Y, DT_W, 1, T->accent);
-  for (int k = 0; k < n; k++) {
-    int x, w;
-    key_geometry(m, k, &x, &w);
+  for (int pos = 0; pos < n; pos++) {
+    int x, w, k = key_index(n, pos);
+    key_geometry(m, pos, &x, &w);
     bool main = (k == n - 1);
     // Every key is drawn as a button (filled, outlined, a gap between keys) so it
     // reads as one in every theme; the main action is filled with the accent color
@@ -171,7 +181,7 @@ static void soft_keys(const dt_model_t *m) {
     dt_color_t c = main ? T->on_accent : T->accent_text;
     if (m->keys[k][0] == DT_KEY_DOWN[0])    tri_down(x + w / 2, DT_KEYS_Y + DT_KEYS_H / 2, 9, c);
     else if (m->keys[k][0] == DT_KEY_UP[0]) tri_up(x + w / 2, DT_KEYS_Y + DT_KEYS_H / 2, 9, c);
-    else dt_text(x + w / 2, DT_KEYS_Y + 11, &dt_font_bodyb, c, DT_CENTER, m->keys[k]);
+    else dt_text(x + w / 2, DT_KEYS_Y + 11 + (DT_KEYS_H - 36) / 2, &dt_font_bodyb, c, DT_CENTER, m->keys[k]);
   }
 }
 
@@ -270,17 +280,14 @@ int dt_stars(float swr) {                               // by the SWR as shown, 
   return swr < 1.205f ? 5 : swr < 1.505f ? 4 : swr < 2.005f ? 3 : swr < 2.505f ? 2 : 1;
 }
 
-// Rating stars: always yellow (a deeper gold on the white Day theme), empty ones dim
-static dt_color_t star_color(void) { return T == &dt_themes[2] ? DT_RGB(230, 165, 0) : DT_RGB(255, 208, 0); }
-
-// Five stars (glyph 0x84 of a star font) ending at x_right, the first n filled; returns the width
-static int stars(int x_right, int y, const dt_font_t *f, int n) {
-  static const char five[] = "\x84\x84\x84\x84\x84";
-  const char *empty = five + n, *full = five + 5 - n;   // tails of the same string
-  int we = n < 5 ? dt_text_width(f, empty) : 0;
-  if (n < 5) dt_text(x_right, y, f, T->rule == T->border ? T->muted : T->border, DT_RIGHT, empty);
-  if (n > 0) dt_text(x_right - we, y, f, star_color(), DT_RIGHT, full);
-  return dt_text_width(f, five);
+// The rating: five squares, as on DipStick Lite, ending at x_right with their top at y. Each is s
+// wide and the first n are filled: always yellow (a deeper gold on the white Day theme), the rest dim.
+static void rating(int x_right, int y, int s, int n) {
+  int pitch = s + s / 2 - 1;                           // 14 px squares step 20, 9 px ones step 12
+  int x = x_right - 4 * pitch - s;
+  dt_color_t on = T == &dt_themes[2] ? DT_RGB(230, 165, 0) : DT_RGB(255, 208, 0);
+  dt_color_t off = T->rule == T->border ? T->muted : T->border;
+  for (int i = 0; i < 5; i++) dt_rect(x + i * pitch, y, s, s, i < n ? on : off);
 }
 
 static void build_list(const dt_model_t *m, int row_h) {
@@ -307,7 +314,7 @@ static void build_list(const dt_model_t *m, int row_h) {
     if (it->value) {
       dt_color_t vc = it->value_good ? T->good : it->value_warn ? T->warn : (sel ? T->accent_text : T->muted);
       dt_text(r, y + (row_h - dt_font_small.height) / 2, &dt_font_small, vc, DT_RIGHT, it->value);
-      if (it->stars) stars(r - dt_text_width(&dt_font_small, it->value) - 10, y + (row_h - dt_font_star16.height) / 2, &dt_font_star16, it->stars);
+      if (it->stars) rating(r - dt_text_width(&dt_font_small, it->value) - 10, y + (row_h - 9) / 2, 9, it->stars);
     }
   }
   // The note only if all of it fits above the keys (long lists leave no room)
@@ -364,7 +371,7 @@ static int graph_y(float swr) {
 }
 
 static void build_check(const dt_model_t *m) {
-  char b1[24], b2[24];
+  char b1[32], b2[32];
   // Hero row: big SWR
   int y = DT_STATUS_H, h = 100;
   highlight(y, h, T->accent);
@@ -386,7 +393,7 @@ static void build_check(const dt_model_t *m) {
     dt_text(DT_W - 14, y + 26, &dt_font_big, tc, DT_RIGHT, tag);
     dt_text(DT_W - 14, y + 56, &dt_font_small, T->muted, DT_RIGHT, m->ref_label ? m->ref_label :
             ts <= 1.5f ? "under 1.5 : 1" : ts <= 2.0f ? "under 2 : 1" : "over 2 : 1");
-    if (m->stars && !(m->flags & DTM_FLAT)) stars(DT_W - 14, y + 68, &dt_font_star24, m->stars);
+    if (m->stars && !(m->flags & DTM_FLAT)) rating(DT_W - 14, y + 75, 14, m->stars);
   }
   y += h;
   // Detail rows
@@ -415,14 +422,20 @@ static void build_check(const dt_model_t *m) {
   } else strcpy(b1, "none");
   row(y, rh, "2:1 WIDTH", ok ? dt_strdup(b1) : "-", T->text); y += rh;
   if (ok && m->band_hi > m->band_lo) {
-    char *p = dt_fmt_fixed(b1, m->swr_edge_lo, 2);
+    // "HI" from 10:1 up, as on the SWR rows: an open or shorted port gives a huge or infinite SWR
+    char *p = m->swr_edge_lo < 9.995f ? dt_fmt_fixed(b1, m->swr_edge_lo, 2) : cat(b1, "HI");
     p = cat(p, "  " MDOT "  ");
-    dt_fmt_fixed(p, m->swr_edge_hi, 2);
+    if (m->swr_edge_hi < 9.995f) dt_fmt_fixed(p, m->swr_edge_hi, 2); else cat(p, "HI");
     row(y, rh, "BAND EDGES", dt_strdup(b1), T->text);
   } else row(y, rh, "BAND EDGES", "-", T->text);
   y += rh;
   dt_fmt_freq(b2, m->target);
-  row(y, rh, "TARGET", dt_strdup(b2), T->accent_text); y += rh;
+  { // drawn as a field, so it reads as something to tap
+    const char *tv = dt_strdup(b2);
+    int tw = dt_text_width(&dt_font_body, tv) + 16;
+    dt_frame(DT_W - 6 - tw, y + 3, tw, rh - 7, 1, T->accent);
+    row(y, rh, "TARGET (TAP TO TYPE)", tv, T->accent_text); y += rh;
+  }
   // MODE is a sub of TARGET: indented, snaps the target into that band-plan segment
   row_at(y, DT_CHECK_MODE_H, 32, "MODE (TAP OR PUSH)", m->mode ? m->mode : "-", T->accent_text); y += DT_CHECK_MODE_H;
   // Action row: trim hint
@@ -526,7 +539,7 @@ static void build_tune(const dt_model_t *m) {
       char *p = cat(b1, "best "); dt_fmt_fixed(p, m->tune_best, 2);
       dt_text(DT_W - 14, y + 56, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(b1));
     }
-    if (m->stars) stars(DT_W - 14, y + 68, &dt_font_star24, m->stars);
+    if (m->stars) rating(DT_W - 14, y + 75, 14, m->stars);
   }
   y += h;
   // Detail rows
@@ -681,6 +694,9 @@ static void build_cal_step(const dt_model_t *m) {
       dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, alike ? "OPEN and LOAD match" : "OPEN read like a LOAD");
       msg = alike ? "One of them was the wrong part. Put the OPEN on PORT 1 and press REDO OPEN."
                   : "Put the OPEN back on PORT 1 and press REDO OPEN.";
+    } else if (warn == 5) {                          // the OPEN and SHORT steps measured the same part
+      dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, "OPEN and SHORT match");
+      msg = "One of them was the wrong part. Put the OPEN on PORT 1 and press REDO OPEN.";   // two lines: three ran over the frame
     } else {
       p = cat(b, "That reads like ");
       p = cat(p, warn == 1 ? "an OPEN" : warn == 2 ? "a SHORT" : "a LOAD");
@@ -760,14 +776,17 @@ static void build_about(const dt_model_t *m) {
   dt_rect(18, 44, 60, 60, T->accent);
   dt_text(48, 60, &dt_font_big, T->on_accent, DT_CENTER, "DT");
   dt_text(92, 42, &dt_font_title, T->strong, DT_LEFT, "DipStick");
-  dt_text(92, 72, &dt_font_body, T->text, DT_LEFT, "by Dude Tested");
-  dt_text(92, 94, &dt_font_small, T->muted, DT_LEFT, m->version ? m->version : "");
+  dt_text(92, 73, &dt_font_smallb, T->accent_text, DT_LEFT, "Community built");    // for everyone who tests, reports and sends code
+  dt_text(92, 87, &dt_font_body, T->text, DT_LEFT, "by Dude Tested and Friends");
+  dt_text(92, 104, &dt_font_small, T->muted, DT_LEFT, m->version ? m->version : "");
   int y = 120;
   dt_hline(0, y, DT_W, 1, T->border);
   y += 10;
   y += wrap(18, y, DT_W - 36, &dt_font_body, T->para,
-#if defined(DT_FV3)
-            "Free and open source (GPL). Untested build of the NanoVNA-F V2 port for the NanoVNA-F V3; DipStick was built on NanoVNA-D by DiSlord, from the original NanoVNA by edy555.", 18) + 8;
+#if defined(DT_F1)
+            "Free and open source (GPL). Experimental build for the original NanoVNA-F, using its maker's published drivers (BH5HNU); DipStick was built on NanoVNA-D by DiSlord, from the original NanoVNA by edy555.", 18) + 8;
+#elif defined(DT_FV3)
+            "Free and open source (GPL). Experimental build of the NanoVNA-F V2 port for the NanoVNA-F V3; DipStick was built on NanoVNA-D by DiSlord, from the original NanoVNA by edy555.", 18) + 8;
 #elif defined(DT_FV2)
             "Free and open source (GPL). This port is its own firmware for the NanoVNA-F V2; DipStick was built on NanoVNA-D by DiSlord, from the original NanoVNA by edy555.", 18) + 8;
 #elif defined(DT_V2)
@@ -966,7 +985,7 @@ int dt_chart_hit(const dt_model_t *m, int x, int y) {
 }
 
 static void build_chart(const dt_model_t *m) {
-  char b1[24], b2[24];
+  char b1[32], b2[32];
   // Marker readout
   int y = DT_STATUS_H, h = 90;
   highlight(y, h, T->accent);
