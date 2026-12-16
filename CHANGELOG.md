@@ -4,7 +4,7 @@ Versions are `V2-x.y`, each based on a DipStick release (DT-x.yz). DipStick's
 own changes are in
 [its changelog](https://github.com/HamRadioDude/NanoVNA-DipStick/blob/main/CHANGELOG-DT.md).
 
-## V2-0.8 (test build, not yet run on a real unit)
+## V2-0.8
 
 Brings the port up to DipStick DT-1.17. The files in `dt/` are again exact
 copies of DipStick's. This is the same firmware, byte for byte, as the V2_2
@@ -29,6 +29,8 @@ folder proposed to DipStick in
   where PORT 1 is: the lower connector on the right, with the screen upright,
   as seen on a real unit.
 - Not changed: with nothing connected, BAND EDGES can show a very large number.
+
+Tested on a real SAA-2N: band changes, calibration and Antenna Check.
 
 ## V2-0.7
 
