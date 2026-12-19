@@ -17,7 +17,7 @@ from unicorn.arm_const import *
 here = os.path.dirname(os.path.abspath(__file__))
 image, elf = sys.argv[1:3]
 
-def run(mirror, swap, garbage=True, bounce=False, short=False, miss=False, cancel=False):
+def run(mirror, swap, garbage=True, bounce=False, short=False, miss=False, cancel=False, mx=False, my=False, span=1.0):
     rnd = random.Random(1)
     sys.argv = ['emu_dt.py', image, elf, tempfile.gettempdir(), 'SWEEP']
     with contextlib.redirect_stdout(io.StringIO()):
@@ -27,7 +27,9 @@ def run(mirror, swap, garbage=True, bounce=False, short=False, miss=False, cance
     def raw(lx, ly):
         x, y = lx / LW, ly / LH
         if mirror: x, y = 1 - x, 1 - y
-        r = (int(150 + 1830 * x), int(130 + 1820 * y))
+        if mx: x = 1 - x
+        if my: y = 1 - y
+        r = (int(150 + 1830 * span * x), int(130 + 1820 * span * y))
         return (r[1], r[0]) if swap else r
     three = b'Touch the cross' in open(image, 'rb').read()   # older builds: two marks, in the corners
     I = 40                                               # TOUCH_INSET
@@ -118,6 +120,9 @@ cases = {
     'double press event':            dict(mirror=False, swap=False, bounce=True),
     'too-short tap first':           dict(mirror=False, swap=False, short=True),
     'missed cross, then done again':  dict(mirror=False, swap=False, miss=True),
+    'only X mirrored':               dict(mirror=False, swap=False, mx=True),
+    'only Y mirrored':               dict(mirror=False, swap=False, my=True),
+    'X/Y swapped, only X mirrored':  dict(mirror=False, swap=True, mx=True),
     'cancelled with the jog':        dict(mirror=False, swap=False, cancel=True),
 }
 bad = 0

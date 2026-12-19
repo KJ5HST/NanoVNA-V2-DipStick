@@ -294,6 +294,22 @@ static bool wait_touch_raw(touch_pt *p) {
 		return true;
 	}
 }
+// After a refused try: what the panel read at each cross, so an owner can send
+// a photo of it (a panel that reads differently can't be fixed blind).
+static char touch_read_txt[3][24];
+static char *put_int(char *p, int v) {
+	char t[8]; int n = 0;
+	if (v < 0) { *p++ = '-'; v = -v; }
+	do { t[n++] = char('0' + v % 10); v /= 10; } while (v && n < 7);
+	while (n) *p++ = t[--n];
+	return p;
+}
+static void touch_read_note(int i, const touch_pt &p) {
+	char *s = touch_read_txt[i];
+	*s++ = char('1' + i); *s++ = ':'; *s++ = ' ';
+	s = put_int(s, p.x); *s++ = ','; *s++ = ' ';
+	s = put_int(s, p.y); *s = 0;
+}
 static void cross_screen(int cx, int cy, const char *msg) {
 	ili9341_set_foreground(0xffff);
 	ili9341_set_background(RGB565(0, 0, 0));
@@ -302,6 +318,10 @@ static void cross_screen(int cx, int cy, const char *msg) {
 	ili9341_line(cx, cy - 16, cx, cy + 16);
 	ili9341_drawstring(msg, 130, LCD_HEIGHT / 2 - 10);
 	ili9341_drawstring("Press the jog in to cancel", 130, LCD_HEIGHT / 2 + 10);
+	if (touch_read_txt[0][0]) {
+		ili9341_drawstring("Last try read:", 130, LCD_HEIGHT / 2 + 40);
+		for (int i = 0; i < 3; i++) ili9341_drawstring(touch_read_txt[i], 130, LCD_HEIGHT / 2 + 56 + 14 * i);
+	}
 }
 // counts over span pixels -> counts per 16 pixels, rounded
 static int touch_scale(int d, int span) { return (d * 16 + (d < 0 ? -span : span) / 2) / span; }
@@ -310,6 +330,7 @@ static void touch_cal_run(void) {
 	const int L = TOUCH_INSET, R = LCD_WIDTH - TOUCH_INSET, T = TOUCH_INSET, B = LCD_HEIGHT - TOUCH_INSET;
 	touch_pt a, b, c;                                       // upper left, upper right, lower right
 	const char *msg = "Touch the cross, 1 of 3";
+	touch_read_txt[0][0] = 0;
 	evq_r = evq_w;
 	for (;;) {
 		cross_screen(L, T, msg);
@@ -318,6 +339,7 @@ static void touch_cal_run(void) {
 		if (!wait_touch_raw(&b)) return;
 		cross_screen(R, B, "Touch the cross, 3 of 3");
 		if (!wait_touch_raw(&c)) return;
+		touch_read_note(0, a); touch_read_note(1, b); touch_read_note(2, c);
 		bool swap = iabs(b.y - a.y) > iabs(b.x - a.x);      // along the top edge only X may change
 		if (swap) for (touch_pt *p : { &a, &b, &c }) { int t = p->x; p->x = p->y; p->y = t; }
 		int x1 = a.x, x2 = (b.x + c.x) / 2, y1 = (a.y + b.y) / 2, y2 = c.y;
