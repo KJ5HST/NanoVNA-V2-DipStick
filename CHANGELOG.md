@@ -13,7 +13,8 @@ own changes are in
   touch the text that is the right way up and push the jog up. That sets the
   screen, the jog's direction and the side where Calibrate shows the ports. It
   also runs after Settings > Touch calibration. Units that are already set up
-  don't see it.
+  don't see it, and once skipped (press the jog in) it doesn't come back by
+  itself.
 - **3.2 KB more room in flash.** About's "Community built" line is drawn in
   the regular small font, the change DipStick made for the H4 in DT-2.0
   (from our note on #225). Nothing else used the bold small font, so it

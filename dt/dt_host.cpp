@@ -404,7 +404,7 @@ void ui_touch_cal_exec(void) {
 	dt_ui_landscape(false);
 	if (done) jog_ask();
 }
-int dt_touch_needs_cal(void) {                               // globals.cpp's defaults, as they were built in
+static bool touch_needs_cal(void) {                          // globals.cpp's defaults, as they were built in
 	static const int16_t def[4] =
 #ifndef DISPLAY_ST7796
 		{ 1950, 1900, -90, -120 };
@@ -412,6 +412,14 @@ int dt_touch_needs_cal(void) {                               // globals.cpp's de
 		{ 1977, 1945, -61, -91 };
 #endif
 	return !memcmp(config.touch_cal, def, sizeof def) && !(config.ui_options & UI_OPTIONS_TOUCH_SWAP);
+}
+// A skip is kept: a touch panel that can't be calibrated must not stop the unit at every start
+void dt_first_start(void) {
+	if (!touch_needs_cal() || (config.ui_options & UI_OPTIONS_SETUP_SKIPPED)) return;
+	ui_touch_cal_exec();
+	if (!touch_needs_cal()) return;
+	config.ui_options |= UI_OPTIONS_SETUP_SKIPPED;
+	UIActions::config_save();
 }
 // USB commands here are handled between draws, never queued behind one: nothing to wait for
 bool dt_console_waiting(void) { return false; }

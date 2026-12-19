@@ -17,7 +17,7 @@ from unicorn.arm_const import *
 here = os.path.dirname(os.path.abspath(__file__))
 image, elf = sys.argv[1:3]
 
-def run(mirror, swap, garbage=True, bounce=False, short=False, miss=False, cancel=False, end='high', jog='R', left=False, rev=False):
+def run(mirror, swap, garbage=True, bounce=False, short=False, miss=False, cancel=False, end='high', jog='R', left=False, rev=False, first=None, dead=False):
     rnd = random.Random(1)
     sys.argv = ['emu_dt.py', image, elf, tempfile.gettempdir(), 'SWEEP']
     with contextlib.redirect_stdout(io.StringIO()):
@@ -27,7 +27,7 @@ def run(mirror, swap, garbage=True, bounce=False, short=False, miss=False, cance
     def raw(lx, ly):
         x, y = lx / LW, ly / LH
         if mirror: x, y = 1 - x, 1 - y
-        r = (int(150 + 1830 * x), int(130 + 1820 * y))
+        r = (int(150 + 1830 * x), 117 if dead else int(130 + 1820 * y))
         return (r[1], r[0]) if swap else r
     three = b'Touch the cross' in open(image, 'rb').read()   # older builds: two marks, in the corners
     I = 40                                               # TOUCH_INSET
@@ -102,8 +102,26 @@ def run(mirror, swap, garbage=True, bounce=False, short=False, miss=False, cance
     h2 = (uc.hook_add(UC_HOOK_MEM_READ, tick2, begin=0x40000024, end=0x40000027) if g['APP'] == 0x08008000
           else uc.hook_add(UC_HOOK_MEM_READ, tick, begin=tc, end=tc + 3))
     before = bytes(uc.mem_read(S('config'), 64))
+    saved = [before]                                     # what the firmware last saved: a restart begins with it
+    def save(uc):
+        saved[0] = bytes(uc.mem_read(S('config'), 64))
+        uc.reg_write(UC_ARM_REG_R0, 0); uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+    h_save = g['hooks']['UIActions::config_save']        # emu_dt's does nothing: replaced like h_touch above
+    h_save.__code__ = (lambda uc, a, s, _: save_ref[0](uc)).__code__
+    h_save.__globals__['save_ref'] = [save]
     try:
-        call('ui_touch_cal_exec')
+        if first:                                        # a new unit is started twice
+            steps = plan[:]
+            if first == 'skipped': plan[:] = (marks if dead else []) + ['cancel']
+            call('dt_first_start')
+            if plan: return f'first start: {len(plan)} steps not taken'
+            uc.mem_write(S('config'), saved[0])
+            plan[:] = ['cancel']
+            call('dt_first_start')
+            if not plan: return 'the set-up came back at the second start'
+            plan[:] = steps if first == 'skipped' else []
+            if dead: return 'kept'
+        if first != 'done': call('ui_touch_cal_exec')    # Settings > Touch calibration
     except SystemExit:
         return 'STUCK'
     uc.hook_del(h1); uc.hook_del(h2)
@@ -147,9 +165,15 @@ cases = {
     'the middle first, then a text': dict(mirror=True,  swap=True,  end='middle, then low', jog='R', left=False, rev=True),
     'turning skipped':               dict(mirror=False, swap=False, end='skip', jog='R', left=False, rev=False),
     'jog skipped':                   dict(mirror=False, swap=False, end='high', jog='skip', left=False, rev=False),
+    # the set-up comes up by itself once: done or skipped, the next start goes straight to the menu
+    'first start, done':             dict(mirror=False, swap=False, first='done'),
+    'first start, skipped, then from Settings': dict(mirror=True, swap=False, first='skipped', jog='L', left=True, rev=True),
+    'first start, a panel with a dead axis, skipped': dict(mirror=False, swap=False, first='skipped', dead=True),
 }
 bad = 0
 for name, kw in cases.items():
+    if kw.get('first') and b'dt_first_start' not in open(elf, 'rb').read():
+        print(f'skip {name}: no set-up at the first start in this firmware'); continue
     v = run(**kw)
     ok = v == 'kept' or (isinstance(v, int) and v <= 6)
     bad += not ok

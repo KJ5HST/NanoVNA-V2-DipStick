@@ -113,7 +113,8 @@ emu/bin/python tools/emu/emu_boot.py binary.bin binary.elf center
 
 **`emu_touchcal.py`** runs the touch calibration against simulated panels
 (normal, mirrored, X/Y swapped, garbage while the finger lifts), then checks
-touches all over the screen:
+touches all over the screen. It also starts a new unit twice, to check that the
+first start's set-up doesn't come back once it was done or skipped:
 
 ```
 emu/bin/python tools/emu/emu_touchcal.py binary.bin binary.elf

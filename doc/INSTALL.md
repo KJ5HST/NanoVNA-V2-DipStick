@@ -106,9 +106,13 @@ mirrored, so use a stylus or fingernail for the set-up and nothing else.
 3. **Push the jog, or the up button, up,** the way the arrow points. That sets the
    jog's direction, and the side where Calibrate shows the ports.
 
-Pressing the jog in skips a step. If you skip the crosses, the set-up comes back
-at the next start. To do it again later: Settings > Touch calibration. Settings >
-Screen and Settings > Jog direction still change each one by itself.
+Pressing the jog in skips a step. The set-up comes up by itself only once: if you
+skip the crosses, it stays away until you start it yourself. To do it later, or
+again: Settings > Touch calibration, opened with the jog if touch is off.
+Settings > Screen and Settings > Jog direction still change each one by itself.
+
+**Finish or skip the set-up before you connect a PC program** (NanoVNA-QT, for
+example). The unit doesn't answer over USB while the set-up waits for you.
 
 4. **Calibrate.** Main menu > Calibrate, pick a range, attach OPEN, SHORT and
    LOAD to PORT 1 as asked. Check it: with the LOAD on PORT 1, Antenna Check
